@@ -25,6 +25,8 @@
 
 #include <ESP8266WiFi.h>
 #include <ESP8266HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include "root_ca.h"
 #include <DHT.h>
 #include <LittleFS.h>
 #include <SoftwareSerial.h>
@@ -345,7 +347,11 @@ String hmacSha256Hex(const String& body) {
 // Mengirim antrean
 // =====================================================================
 SendResult postRecord(const String& payload) {
-  WiFiClient client;
+  static BearSSL::X509List trustAnchor(ROOT_CA_PEM);
+  static BearSSL::Session tlsSession;
+  BearSSL::WiFiClientSecure client;
+  client.setTrustAnchors(&trustAnchor);
+  client.setSession(&tlsSession);
   HTTPClient http;
   const String url = String(APDH_BASE_URL) + TELEMETRY_PATH;
 
@@ -363,6 +369,11 @@ SendResult postRecord(const String& payload) {
   http.addHeader("X-Signature", hmacSha256Hex(payload));
 
   const int status = http.POST(payload);
+  if (status < 0) {
+    char tlsError[128] = "";
+    const int tlsCode = client.getLastSSLError(tlsError, sizeof(tlsError));
+    Serial.printf("TLS error %d: %s | heap: %u\n", tlsCode, tlsError, ESP.getFreeHeap());
+  }
   const String body = status > 0 ? http.getString() : "";
   http.end();
 
